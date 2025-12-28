@@ -3,7 +3,7 @@ import logging
 import sys
 import time
 
-
+# Configure logging to both file and console
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s',
@@ -14,107 +14,55 @@ logging.basicConfig(
 )
 
 def run_step(script_path):
-    
+    """Execute a Python script step with timing and error handling."""
     logging.info(f"STARTING STEP: {script_path}")
     start_time = time.time()
     
     try:
-        # sys.executable ensures it uses the same Python environment/packages
+        # Use same Python environment as orchestrator
         result = subprocess.run(
             [sys.executable, script_path], 
             check=True, 
             capture_output=True, 
-            text=True
+            text=True,
+            timeout=300  # 5-minute timeout per step
         )
         duration = round(time.time() - start_time, 2)
-        logging.info(f"SUCCESS: {script_path} completed in {duration} seconds.")
+        logging.info(f"SUCCESS: {script_path} completed in {duration}s")
+        if result.stdout:
+            logging.debug(f"STDOUT: {result.stdout.strip()}")
         return True
+        
+    except subprocess.TimeoutExpired:
+        logging.error(f"TIMEOUT: {script_path} exceeded 5 minutes")
+        return False
     except subprocess.CalledProcessError as e:
-        logging.error(f"FAILED: {script_path} encountered an error.")
-        logging.error(f"Error Message: {e.stderr}")
+        logging.error(f"FAILED: {script_path}")
+        logging.error(f"Exit Code: {e.returncode}")
+        logging.error(f"STDERR: {e.stderr}")
+        logging.error(f"STDOUT: {e.stdout}")
+        return False
+    except FileNotFoundError:
+        logging.error(f"SCRIPT NOT FOUND: {script_path}")
         return False
 
 def main():
+    """Main ETL pipeline orchestrator."""
     logging.info("=== E-COMMERCE ETL PIPELINE INITIALIZED ===")
     
-    #running injestion script to injest the data into db
-    if not run_step("injest.py"):
-        logging.critical("Pipeline Halted: Data Ingestion failed.")
-        sys.exit(1)
-
-    #refeences to the cleaning.py file and runs the sql script to get AND process and filter the results
-    #need to optimize this for lesser run time
-    if not run_step("cleaning.py"):
-        logging.critical("Pipeline Halted: Data Cleaning failed.")
-        sys.exit(1)
-
-   ##just gathers basic summary from the sql (runs qeury again to get summary 
-   #its better not to run this as it injests the data again into sql table
-   #need to work on it
-    # if not run_step("Get_summary.py"):
-    #     logging.warning("Pipeline Finished with warnings: Summary generation failed.")
-    
-    logging.info("=== PIPELINE EXECUTION COMPLETE ===")
-
-if __name__ == "__main__":
-    main()
-import subprocess
-import logging
-import sys
-import time
-
-
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler("pipeline_execution.log"),
-        logging.StreamHandler(sys.stdout)
+    steps = [
+        ("injest.py", "Data Ingestion"),
+        ("cleaning.py", "Data Cleaning")
     ]
-)
-
-def run_step(script_path):
     
-    logging.info(f"STARTING STEP: {script_path}")
-    start_time = time.time()
+    for script_path, step_name in steps:
+        if not run_step(script_path):
+            logging.critical(f"Pipeline Halted: {step_name} failed.")
+            sys.exit(1)
     
-    try:
-        # sys.executable ensures it uses the same Python environment/packages
-        result = subprocess.run(
-            [sys.executable, script_path], 
-            check=True, 
-            capture_output=True, 
-            text=True
-        )
-        duration = round(time.time() - start_time, 2)
-        logging.info(f"SUCCESS: {script_path} completed in {duration} seconds.")
-        return True
-    except subprocess.CalledProcessError as e:
-        logging.error(f"FAILED: {script_path} encountered an error.")
-        logging.error(f"Error Message: {e.stderr}")
-        return False
-
-def main():
-    logging.info("=== E-COMMERCE ETL PIPELINE INITIALIZED ===")
-    
-    #running injestion script to injest the data into db
-    if not run_step("injest.py"):
-        logging.critical("Pipeline Halted: Data Ingestion failed.")
-        sys.exit(1)
-
-    #refeences to the cleaning.py file and runs the sql script to get AND process and filter the results
-    #need to optimize this for lesser run time
-    if not run_step("cleaning.py"):
-        logging.critical("Pipeline Halted: Data Cleaning failed.")
-        sys.exit(1)
-
-   ##just gathers basic summary from the sql (runs qeury again to get summary 
-   #its better not to run this as it injests the data again into sql table
-   #need to work on it
-    # if not run_step("Get_summary.py"):
-    #     logging.warning("Pipeline Finished with warnings: Summary generation failed.")
-    
+   #run data summarization step as get_summary.py is runnignn all the steps twice lookto fix it
     logging.info("=== PIPELINE EXECUTION COMPLETE ===")
+    logging.info("Next steps: Query 'fact_sales_summary' table for analysis")
 
 if __name__ == "__main__":
     main()
